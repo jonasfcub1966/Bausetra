@@ -1,41 +1,65 @@
-# UniversalSign Android – Projekt 0.2.1
+name: UniversalSign APK erstellen
 
-UniversalSign ist ein Android-Prototyp für einfache sichtbare elektronische Unterschriften in PDF-Dateien.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'UniversalSign_Android_0.2.1_mit_APK_Build.zip'
+      - '.github/workflows/android-build.yml'
 
-## Funktionen
-- PDF-Datei über den Dateiauswahldialog öffnen.
-- PDF über Android „Teilen“ / „Öffnen mit“ an UniversalSign übergeben.
-- Unterschrift mit Finger oder Tablet-Stift erfassen.
-- Gezeichnete Striche direkt als Vektorkonturen in die erste PDF-Seite einbetten.
-- Ergebnis als neue PDF-Datei über Androids Speicherdialog sichern.
-- Keine separate PNG- oder JPG-Unterschriftsdatei.
-- Temporäre Strichdaten werden nach dem Erzeugen des PDF-Ergebnisses verworfen.
+permissions:
+  contents: read
 
-## Ehrliche Funktionsgrenzen
-- Die App kann nicht erkennen, wann irgendeine andere Android-App eine Unterschrift verlangt, und sie kann nicht beliebig in fremde Apps hineinschreiben. Android isoliert Apps voneinander.
-- Für PDF gibt es einen eigenen Öffnen-/Teilen-Ablauf.
-- Die Unterschrift wird in dieser Version auf der **ersten Seite an einer festgelegten Position im unteren Bereich** platziert. Freie Platzierung, PDF-Seitenvorschau und automatische Erkennung von Formular-Signaturfeldern sind noch nicht enthalten.
-- Das Original-PDF wird nicht überschrieben; die App speichert eine neue unterschriebene PDF.
-- Das Ergebnis ist eine sichtbare einfache elektronische Unterschrift. Es ist keine qualifizierte elektronische Signatur (QES), keine kryptografische PDF-Signatur und kein manipulationssicherer Identitätsnachweis.
-- Die Unterschrift wird Bestandteil des PDF-Dokuments. Eine separate Signaturdatei wird nicht erstellt. Das ist nötig, damit die Unterschrift im fertigen Dokument sichtbar bleibt.
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-## APK ohne lokalen Android-Build
-Dieses Projekt enthält einen GitHub-Actions-Workflow unter `.github/workflows/android-build.yml`.
+    steps:
+      - name: Repository auschecken
+        uses: actions/checkout@v4
 
-1. ZIP entpacken.
-2. Den Projektordner in ein neues GitHub-Repository hochladen.
-3. Im Repository den Reiter **Actions** öffnen.
-4. Den Workflow **Build UniversalSign APK** auswählen und **Run workflow** starten (oder auf `main`/`master` pushen).
-5. Nach erfolgreichem Lauf unter **Artifacts** das Paket `UniversalSign-debug-apk` herunterladen.
-6. Darin befindet sich `app-debug.apk`. Auf dem Android-Tablet installieren; Android kann eine Bestätigung für Installationen aus unbekannten Quellen verlangen.
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-## Lokaler Build
-- Android Studio installieren: https://developer.android.com/studio
-- Projektordner öffnen und Gradle synchronisieren.
-- Build > Build Bundle(s) / APK(s) > Build APK(s).
+      # GitHub-hosted Ubuntu runners already include the Android SDK.
+      # Do not install the obsolete SDK package named "tools".
+      - name: Android SDK Pakete installieren
+        shell: bash
+        run: |
+          set -euxo pipefail
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "${ANDROID_HOME}/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-## Technische Daten
-- Android minSdk 26, targetSdk 35
-- Kotlin
-- PDFBox-Android 2.0.27.0
-- Gradle 8.9 / Android Gradle Plugin 8.7.3
+      - name: Projekt aus ZIP entpacken
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p build-source
+          unzip -q UniversalSign_Android_0.2.1_mit_APK_Build.zip -d build-source
+          find build-source -maxdepth 4 -type f | sort | head -200
+          test -f build-source/settings.gradle.kts
+          test -f build-source/app/build.gradle.kts
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: APK bauen
+        working-directory: build-source
+        run: gradle --no-daemon assembleDebug
+
+      - name: APK als Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: UniversalSign-Android-APK
+          path: build-source/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
