@@ -1,40 +1,53 @@
-name: Build UniversalSign APK
+name: UniversalSign APK erstellen
 
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master" ]
+    paths:
+      - 'UniversalSign_Android_0.2.1_mit_APK_Build.zip'
+      - '.github/workflows/android-build.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Repository auschecken
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Java 17 einrichten
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Android SDK einrichten
         uses: android-actions/setup-android@v3
 
-      - name: Install Android SDK packages
+      - name: Android SDK Pakete installieren
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Set up Gradle
+      - name: Projekt aus ZIP entpacken
+        run: |
+          mkdir -p build-source
+          unzip -q UniversalSign_Android_0.2.1_mit_APK_Build.zip -d build-source
+          test -f build-source/settings.gradle.kts
+          test -f build-source/app/build.gradle.kts
+
+      - name: Gradle einrichten
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Build debug APK
+      - name: APK bauen
+        working-directory: build-source
         run: gradle --no-daemon assembleDebug
 
-      - name: Upload APK
+      - name: APK als Download bereitstellen
         uses: actions/upload-artifact@v4
         with:
-          name: UniversalSign-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: UniversalSign-Android-APK
+          path: build-source/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
